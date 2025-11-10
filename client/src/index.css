@@ -333,4 +333,36 @@
   .animate-progress-pulse {
     animation: progress-pulse 1.5s ease-in-out infinite;
   }
+
+  @keyframes flow-step {
+    0% {
+      opacity: 0.3;
+      transform: scale(0.95);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    100% {
+      opacity: 0.3;
+      transform: scale(0.95);
+    }
+  }
+
+  .animate-flow-step {
+    animation: flow-step 3s ease-in-out infinite;
+  }
+
+  @keyframes arrow-flow {
+    0%, 100% {
+      opacity: 0.3;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+
+  .animate-arrow-flow {
+    animation: arrow-flow 3s ease-in-out infinite;
+  }
 }

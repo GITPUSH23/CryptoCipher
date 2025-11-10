@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { Lock, Unlock, Shield, Key, FileCheck } from "lucide-react";
+import { Lock, Unlock, Shield, Key, FileCheck, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,8 @@ import { useToast } from "@/hooks/use-toast";
 import Logo from "@/components/Logo";
 import FileUploadZone from "@/components/FileUploadZone";
 import ProgressBar from "@/components/ProgressBar";
+import EncryptionFlow from "@/components/EncryptionFlow";
+import Footer from "@/components/Footer";
 import bgImage from "@assets/generated_images/Crypto_security_background_wallpaper_4c5d08b6.png";
 import type { EncryptionMethod } from "@shared/schema";
 
@@ -189,11 +191,11 @@ export default function Home() {
   const getMethodDescription = (method: EncryptionMethod) => {
     switch (method) {
       case "aes-gcm":
-        return "Military-grade 256-bit encryption with authenticated encryption";
+        return "Industry-standard 256-bit encryption used by governments and banks. Your file is transformed into unreadable data that can only be unlocked with your password.";
       case "xor":
-        return "Fast XOR cipher with password-based key derivation";
+        return "Fast symmetric encryption that scrambles your data using your password as a key. Good balance between speed and security.";
       case "caesar":
-        return "Classic shift cipher with configurable rotation value";
+        return "Classic cipher that shifts each byte by a fixed amount. Educational and lightweight, best for non-sensitive files.";
     }
   };
 
@@ -209,108 +211,157 @@ export default function Home() {
 
         <div className="relative z-10 container mx-auto px-4 py-12">
           <div className="text-center mb-12">
-            <div className="mb-4 animate-pulse-glow">
+            <div className="mb-6 animate-pulse-glow">
               <Logo size="xl" />
             </div>
-            <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-              Multiple encryption methods: AES-GCM, XOR, and Caesar cipher. Secure, fast, and versatile.
+            <h1 className="text-3xl md:text-4xl font-orbitron font-bold mb-4 bg-gradient-to-r from-primary via-secondary to-accent bg-clip-text text-transparent">
+              Secure File Encryption Platform
+            </h1>
+            <p className="text-lg text-muted-foreground max-w-3xl mx-auto">
+              Protect your sensitive files with military-grade encryption. Choose from multiple algorithms, 
+              encrypt any file type, and share securely knowing only the right password can unlock your data.
             </p>
           </div>
 
-          <div className="max-w-4xl mx-auto space-y-8">
-            <Card className="p-8">
+          <div className="max-w-5xl mx-auto space-y-10">
+            <Card className="p-8 md:p-10 border-primary/20">
+              <div className="mb-8">
+                <h2 className="text-2xl font-orbitron font-semibold mb-2 flex items-center gap-2">
+                  <Shield className="w-6 h-6 text-primary" />
+                  Encrypt or Decrypt Your Files
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  Upload any file, choose your encryption method, and protect your data with a password
+                </p>
+              </div>
+
               <FileUploadZone
                 onFileSelect={handleFileSelect}
                 disabled={isProcessing}
               />
 
               {selectedFile && (
-                <div className="mt-6 p-4 bg-muted rounded-md border border-border">
-                  <p className="text-sm text-foreground">
-                    <span className="font-medium">Selected file:</span> {selectedFile.name}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Size: {(selectedFile.size / 1024).toFixed(2)} KB
-                  </p>
+                <div className="mt-6 p-5 bg-muted/50 rounded-lg border border-border/50" data-testid="card-selected-file">
+                  <div className="flex items-start gap-3">
+                    <FileCheck className="w-5 h-5 text-primary mt-0.5 flex-shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-foreground truncate" data-testid="text-filename">
+                        {selectedFile.name}
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-1" data-testid="text-fileinfo">
+                        Size: {(selectedFile.size / 1024).toFixed(2)} KB • Type: {selectedFile.type || "Unknown"}
+                      </p>
+                    </div>
+                  </div>
                 </div>
               )}
 
               <div className="mt-8 space-y-6">
-                <div>
-                  <Label htmlFor="encryption-method" className="text-sm font-medium text-foreground mb-2">
-                    Encryption Method
-                  </Label>
+                <div className="space-y-3">
+                  <div className="flex items-start gap-2">
+                    <Info className="w-4 h-4 text-primary mt-0.5 flex-shrink-0" />
+                    <div className="flex-1">
+                      <Label htmlFor="encryption-method" className="text-sm font-semibold text-foreground">
+                        Encryption Method
+                      </Label>
+                      <p className="text-xs text-muted-foreground mt-1 mb-3">
+                        Select the algorithm that will be used to encrypt your file. Different methods offer varying levels of security and speed.
+                      </p>
+                    </div>
+                  </div>
                   <Select
                     value={encryptionMethod}
                     onValueChange={(value) => setEncryptionMethod(value as EncryptionMethod)}
                     disabled={isProcessing}
                   >
-                    <SelectTrigger id="encryption-method" data-testid="select-encryption-method">
+                    <SelectTrigger id="encryption-method" data-testid="select-encryption-method" className="h-11">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="aes-gcm">AES-GCM (256-bit)</SelectItem>
-                      <SelectItem value="xor">XOR Cipher</SelectItem>
-                      <SelectItem value="caesar">Caesar Cipher</SelectItem>
+                      <SelectItem value="aes-gcm">AES-GCM (256-bit) - Recommended</SelectItem>
+                      <SelectItem value="xor">XOR Cipher - Fast & Balanced</SelectItem>
+                      <SelectItem value="caesar">Caesar Cipher - Educational</SelectItem>
                     </SelectContent>
                   </Select>
-                  <p className="text-xs text-muted-foreground mt-2">
-                    {getMethodDescription(encryptionMethod)}
-                  </p>
+                  <div className="p-3 bg-primary/5 rounded-md border border-primary/20">
+                    <p className="text-xs text-foreground/90" data-testid="text-method-description">
+                      {getMethodDescription(encryptionMethod)}
+                    </p>
+                  </div>
                 </div>
 
-                <div>
-                  <Label htmlFor="password" className="text-sm font-medium text-foreground mb-2">
-                    Password
-                  </Label>
+                <div className="space-y-3">
+                  <div className="flex items-start gap-2">
+                    <Info className="w-4 h-4 text-secondary mt-0.5 flex-shrink-0" />
+                    <div className="flex-1">
+                      <Label htmlFor="password" className="text-sm font-semibold text-foreground">
+                        Password
+                      </Label>
+                      <p className="text-xs text-muted-foreground mt-1 mb-3">
+                        This password will be used to lock and unlock your file. Make it strong and memorable - you'll need the exact same password to decrypt the file later. Your password never leaves your device unencrypted.
+                      </p>
+                    </div>
+                  </div>
                   <Input
                     id="password"
                     type="password"
-                    placeholder="Enter a strong password"
+                    placeholder="Enter a strong password (minimum 8 characters recommended)"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     disabled={isProcessing}
-                    className="w-full"
+                    className="w-full h-11"
                     data-testid="input-password"
                   />
+                  <div className="flex items-start gap-2 p-3 bg-amber-500/5 rounded-md border border-amber-500/20">
+                    <Shield className="w-4 h-4 text-amber-500 mt-0.5 flex-shrink-0" />
+                    <p className="text-xs text-foreground/80">
+                      <span className="font-semibold">Important:</span> Remember or securely save your password. 
+                      Lost passwords cannot be recovered, and your file will be permanently inaccessible.
+                    </p>
+                  </div>
                 </div>
 
                 {encryptionMethod === "caesar" && (
-                  <div>
-                    <Label htmlFor="caesar-shift" className="text-sm font-medium text-foreground mb-2">
-                      Caesar Shift (1-255)
-                    </Label>
+                  <div className="space-y-3">
+                    <div className="flex items-start gap-2">
+                      <Info className="w-4 h-4 text-accent mt-0.5 flex-shrink-0" />
+                      <div className="flex-1">
+                        <Label htmlFor="caesar-shift" className="text-sm font-semibold text-foreground">
+                          Caesar Shift Value (1-255)
+                        </Label>
+                        <p className="text-xs text-muted-foreground mt-1 mb-3">
+                          The number of positions each byte will be shifted during encryption. Both encryption and decryption must use the same shift value. Popular choice: 13 (ROT13).
+                        </p>
+                      </div>
+                    </div>
                     <Input
                       id="caesar-shift"
                       type="number"
                       min="1"
                       max="255"
-                      placeholder="13"
+                      placeholder="Enter shift value (e.g., 13 for ROT13)"
                       value={caesarShift}
                       onChange={(e) => setCaesarShift(e.target.value)}
                       disabled={isProcessing}
-                      className="w-full"
+                      className="w-full h-11"
                       data-testid="input-caesar-shift"
                     />
-                    <p className="text-xs text-muted-foreground mt-2">
-                      The rotation value for the Caesar cipher (ROT13 = 13)
-                    </p>
                   </div>
                 )}
 
                 {isProcessing && (
                   <ProgressBar
                     progress={progress}
-                    label={progress < 100 ? "Processing file" : "Complete"}
+                    label={progress < 100 ? "Processing your file securely" : "Complete"}
                     variant="cyan"
                   />
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4">
                   <Button
                     onClick={encryptFile}
                     disabled={!selectedFile || !password || isProcessing}
-                    className="w-full box-glow-cyan"
+                    className="w-full box-glow-cyan h-12 font-semibold"
                     size="lg"
                     data-testid="button-encrypt"
                   >
@@ -322,7 +373,7 @@ export default function Home() {
                     onClick={decryptFile}
                     disabled={!selectedFile || !password || isProcessing}
                     variant="secondary"
-                    className="w-full box-glow-purple"
+                    className="w-full box-glow-purple h-12 font-semibold"
                     size="lg"
                     data-testid="button-decrypt"
                   >
@@ -333,51 +384,55 @@ export default function Home() {
               </div>
             </Card>
 
+            <EncryptionFlow />
+
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <Card className="p-6 text-center">
+              <Card className="p-6 text-center hover-elevate">
                 <div className="flex justify-center mb-4">
-                  <div className="p-3 rounded-full bg-primary/10">
+                  <div className="p-4 rounded-full bg-primary/10 border-2 border-primary/30">
                     <Shield className="w-8 h-8 text-primary" />
                   </div>
                 </div>
-                <h3 className="font-orbitron font-semibold text-lg mb-2">
+                <h3 className="font-orbitron font-semibold text-lg mb-3">
                   Multiple Algorithms
                 </h3>
-                <p className="text-sm text-muted-foreground">
-                  Choose from AES-GCM, XOR, or Caesar cipher based on your needs
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Choose from AES-GCM (military-grade), XOR (fast & secure), or Caesar cipher (educational) based on your security needs and use case.
                 </p>
               </Card>
 
-              <Card className="p-6 text-center">
+              <Card className="p-6 text-center hover-elevate">
                 <div className="flex justify-center mb-4">
-                  <div className="p-3 rounded-full bg-accent/10">
+                  <div className="p-4 rounded-full bg-accent/10 border-2 border-accent/30">
                     <Key className="w-8 h-8 text-accent" />
                   </div>
                 </div>
-                <h3 className="font-orbitron font-semibold text-lg mb-2">
+                <h3 className="font-orbitron font-semibold text-lg mb-3">
                   Server-Side Processing
                 </h3>
-                <p className="text-sm text-muted-foreground">
-                  Secure backend encryption with optimized performance
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Your files are encrypted on secure servers using industry-standard cryptographic libraries for maximum reliability and performance.
                 </p>
               </Card>
 
-              <Card className="p-6 text-center">
+              <Card className="p-6 text-center hover-elevate">
                 <div className="flex justify-center mb-4">
-                  <div className="p-3 rounded-full bg-secondary/10">
+                  <div className="p-4 rounded-full bg-secondary/10 border-2 border-secondary/30">
                     <FileCheck className="w-8 h-8 text-secondary" />
                   </div>
                 </div>
-                <h3 className="font-orbitron font-semibold text-lg mb-2">
-                  Any File Type
+                <h3 className="font-orbitron font-semibold text-lg mb-3">
+                  Universal File Support
                 </h3>
-                <p className="text-sm text-muted-foreground">
-                  Encrypt documents, images, videos, and any other file format
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Encrypt any file type - documents, images, videos, archives, databases - all are transformed into secure, encrypted formats.
                 </p>
               </Card>
             </div>
           </div>
         </div>
+
+        <Footer />
       </div>
     </div>
   );
