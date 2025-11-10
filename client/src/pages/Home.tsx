@@ -1,42 +1,50 @@
 import { useState, useCallback } from "react";
-import { Lock, Unlock, Download, Shield, Key, FileCheck } from "lucide-react";
+import { Lock, Unlock, Shield, Key, FileCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import Logo from "@/components/Logo";
 import FileUploadZone from "@/components/FileUploadZone";
 import ProgressBar from "@/components/ProgressBar";
 import bgImage from "@assets/generated_images/Crypto_security_background_wallpaper_4c5d08b6.png";
+import type { EncryptionMethod } from "@shared/schema";
 
 export default function Home() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [password, setPassword] = useState("");
-  const [isEncrypting, setIsEncrypting] = useState(false);
-  const [isDecrypting, setIsDecrypting] = useState(false);
+  const [encryptionMethod, setEncryptionMethod] = useState<EncryptionMethod>("aes-gcm");
+  const [caesarShift, setCaesarShift] = useState("13");
+  const [isProcessing, setIsProcessing] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [encryptedData, setEncryptedData] = useState<ArrayBuffer | null>(null);
   const { toast } = useToast();
 
   const handleFileSelect = useCallback((file: File) => {
     setSelectedFile(file);
     setProgress(0);
-    setEncryptedData(null);
-    console.log("File selected:", file.name);
   }, []);
 
-  const simulateProgress = useCallback((callback: () => void) => {
-    setProgress(0);
-    const interval = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 100) {
-          clearInterval(interval);
-          callback();
-          return 100;
-        }
-        return prev + 10;
-      });
-    }, 150);
+  const simulateProgress = useCallback((duration: number): Promise<void> => {
+    return new Promise((resolve) => {
+      setProgress(0);
+      const interval = setInterval(() => {
+        setProgress((prev) => {
+          if (prev >= 90) {
+            clearInterval(interval);
+            return 90;
+          }
+          return prev + 10;
+        });
+      }, duration / 10);
+
+      setTimeout(() => {
+        clearInterval(interval);
+        setProgress(100);
+        setTimeout(resolve, 300);
+      }, duration);
+    });
   }, []);
 
   const encryptFile = useCallback(async () => {
@@ -49,82 +57,64 @@ export default function Home() {
       return;
     }
 
-    setIsEncrypting(true);
-    
+    if (encryptionMethod === "caesar" && (parseInt(caesarShift) < 1 || parseInt(caesarShift) > 255)) {
+      toast({
+        title: "Invalid shift value",
+        description: "Caesar shift must be between 1 and 255",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsProcessing(true);
+
     try {
-      const fileData = await selectedFile.arrayBuffer();
-      const encoder = new TextEncoder();
-      const passwordData = encoder.encode(password);
-      
-      const keyMaterial = await window.crypto.subtle.importKey(
-        "raw",
-        passwordData,
-        { name: "PBKDF2" },
-        false,
-        ["deriveBits", "deriveKey"]
-      );
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+      formData.append("data", JSON.stringify({
+        method: encryptionMethod,
+        password,
+        caesarShift: encryptionMethod === "caesar" ? parseInt(caesarShift) : undefined,
+      }));
 
-      const salt = window.crypto.getRandomValues(new Uint8Array(16));
-      
-      const key = await window.crypto.subtle.deriveKey(
-        {
-          name: "PBKDF2",
-          salt: salt,
-          iterations: 100000,
-          hash: "SHA-256",
-        },
-        keyMaterial,
-        { name: "AES-GCM", length: 256 },
-        true,
-        ["encrypt", "decrypt"]
-      );
+      const progressPromise = simulateProgress(2000);
 
-      const iv = window.crypto.getRandomValues(new Uint8Array(12));
+      const response = await fetch("/api/encrypt", {
+        method: "POST",
+        body: formData,
+      });
 
-      simulateProgress(async () => {
-        const encrypted = await window.crypto.subtle.encrypt(
-          {
-            name: "AES-GCM",
-            iv: iv,
-          },
-          key,
-          fileData
-        );
+      await progressPromise;
 
-        const encryptedWithMetadata = new Uint8Array(
-          salt.length + iv.length + encrypted.byteLength
-        );
-        encryptedWithMetadata.set(salt, 0);
-        encryptedWithMetadata.set(iv, salt.length);
-        encryptedWithMetadata.set(new Uint8Array(encrypted), salt.length + iv.length);
+      if (!response.ok) {
+        throw new Error("Encryption failed");
+      }
 
-        setEncryptedData(encryptedWithMetadata.buffer);
-        setIsEncrypting(false);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${selectedFile.name}.encrypted`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
 
-        const blob = new Blob([encryptedWithMetadata], { type: "application/octet-stream" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${selectedFile.name}.encrypted`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-
-        toast({
-          title: "Encryption complete",
-          description: `${selectedFile.name} has been encrypted and downloaded`,
-        });
+      toast({
+        title: "Encryption complete",
+        description: `${selectedFile.name} has been encrypted and downloaded`,
       });
     } catch (error) {
-      setIsEncrypting(false);
       toast({
         title: "Encryption failed",
         description: "An error occurred during encryption",
         variant: "destructive",
       });
+    } finally {
+      setIsProcessing(false);
+      setProgress(0);
     }
-  }, [selectedFile, password, toast, simulateProgress]);
+  }, [selectedFile, password, encryptionMethod, caesarShift, toast, simulateProgress]);
 
   const decryptFile = useCallback(async () => {
     if (!selectedFile || !password) {
@@ -136,88 +126,76 @@ export default function Home() {
       return;
     }
 
-    setIsDecrypting(true);
-
-    try {
-      const fileData = await selectedFile.arrayBuffer();
-      const dataView = new Uint8Array(fileData);
-
-      const salt = dataView.slice(0, 16);
-      const iv = dataView.slice(16, 28);
-      const encrypted = dataView.slice(28);
-
-      const encoder = new TextEncoder();
-      const passwordData = encoder.encode(password);
-      
-      const keyMaterial = await window.crypto.subtle.importKey(
-        "raw",
-        passwordData,
-        { name: "PBKDF2" },
-        false,
-        ["deriveBits", "deriveKey"]
-      );
-
-      const key = await window.crypto.subtle.deriveKey(
-        {
-          name: "PBKDF2",
-          salt: salt,
-          iterations: 100000,
-          hash: "SHA-256",
-        },
-        keyMaterial,
-        { name: "AES-GCM", length: 256 },
-        true,
-        ["encrypt", "decrypt"]
-      );
-
-      simulateProgress(async () => {
-        try {
-          const decrypted = await window.crypto.subtle.decrypt(
-            {
-              name: "AES-GCM",
-              iv: iv,
-            },
-            key,
-            encrypted
-          );
-
-          setIsDecrypting(false);
-
-          const originalName = selectedFile.name.replace(".encrypted", "");
-          const blob = new Blob([decrypted]);
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = originalName;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          URL.revokeObjectURL(url);
-
-          toast({
-            title: "Decryption complete",
-            description: `File has been decrypted and downloaded as ${originalName}`,
-          });
-        } catch (error) {
-          setIsDecrypting(false);
-          toast({
-            title: "Decryption failed",
-            description: "Invalid password or corrupted file",
-            variant: "destructive",
-          });
-        }
-      });
-    } catch (error) {
-      setIsDecrypting(false);
+    if (encryptionMethod === "caesar" && (parseInt(caesarShift) < 1 || parseInt(caesarShift) > 255)) {
       toast({
-        title: "Decryption failed",
-        description: "An error occurred during decryption",
+        title: "Invalid shift value",
+        description: "Caesar shift must be between 1 and 255",
         variant: "destructive",
       });
+      return;
     }
-  }, [selectedFile, password, toast, simulateProgress]);
 
-  const isProcessing = isEncrypting || isDecrypting;
+    setIsProcessing(true);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+      formData.append("data", JSON.stringify({
+        method: encryptionMethod,
+        password,
+        caesarShift: encryptionMethod === "caesar" ? parseInt(caesarShift) : undefined,
+      }));
+
+      const progressPromise = simulateProgress(2000);
+
+      const response = await fetch("/api/decrypt", {
+        method: "POST",
+        body: formData,
+      });
+
+      await progressPromise;
+
+      if (!response.ok) {
+        throw new Error("Decryption failed");
+      }
+
+      const blob = await response.blob();
+      const originalName = selectedFile.name.replace(".encrypted", "");
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = originalName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      toast({
+        title: "Decryption complete",
+        description: `File has been decrypted and downloaded as ${originalName}`,
+      });
+    } catch (error) {
+      toast({
+        title: "Decryption failed",
+        description: "Invalid password, wrong method, or corrupted file",
+        variant: "destructive",
+      });
+    } finally {
+      setIsProcessing(false);
+      setProgress(0);
+    }
+  }, [selectedFile, password, encryptionMethod, caesarShift, toast, simulateProgress]);
+
+  const getMethodDescription = (method: EncryptionMethod) => {
+    switch (method) {
+      case "aes-gcm":
+        return "Military-grade 256-bit encryption with authenticated encryption";
+      case "xor":
+        return "Fast XOR cipher with password-based key derivation";
+      case "caesar":
+        return "Classic shift cipher with configurable rotation value";
+    }
+  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -235,7 +213,7 @@ export default function Home() {
               <Logo size="xl" />
             </div>
             <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-              Military-grade AES-GCM encryption for your sensitive files. Secure, fast, and completely client-side.
+              Multiple encryption methods: AES-GCM, XOR, and Caesar cipher. Secure, fast, and versatile.
             </p>
           </div>
 
@@ -259,10 +237,34 @@ export default function Home() {
 
               <div className="mt-8 space-y-6">
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-2">
-                    Encryption Password
-                  </label>
+                  <Label htmlFor="encryption-method" className="text-sm font-medium text-foreground mb-2">
+                    Encryption Method
+                  </Label>
+                  <Select
+                    value={encryptionMethod}
+                    onValueChange={(value) => setEncryptionMethod(value as EncryptionMethod)}
+                    disabled={isProcessing}
+                  >
+                    <SelectTrigger id="encryption-method" data-testid="select-encryption-method">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="aes-gcm">AES-GCM (256-bit)</SelectItem>
+                      <SelectItem value="xor">XOR Cipher</SelectItem>
+                      <SelectItem value="caesar">Caesar Cipher</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground mt-2">
+                    {getMethodDescription(encryptionMethod)}
+                  </p>
+                </div>
+
+                <div>
+                  <Label htmlFor="password" className="text-sm font-medium text-foreground mb-2">
+                    Password
+                  </Label>
                   <Input
+                    id="password"
                     type="password"
                     placeholder="Enter a strong password"
                     value={password}
@@ -273,11 +275,34 @@ export default function Home() {
                   />
                 </div>
 
+                {encryptionMethod === "caesar" && (
+                  <div>
+                    <Label htmlFor="caesar-shift" className="text-sm font-medium text-foreground mb-2">
+                      Caesar Shift (1-255)
+                    </Label>
+                    <Input
+                      id="caesar-shift"
+                      type="number"
+                      min="1"
+                      max="255"
+                      placeholder="13"
+                      value={caesarShift}
+                      onChange={(e) => setCaesarShift(e.target.value)}
+                      disabled={isProcessing}
+                      className="w-full"
+                      data-testid="input-caesar-shift"
+                    />
+                    <p className="text-xs text-muted-foreground mt-2">
+                      The rotation value for the Caesar cipher (ROT13 = 13)
+                    </p>
+                  </div>
+                )}
+
                 {isProcessing && (
                   <ProgressBar
                     progress={progress}
-                    label={isEncrypting ? "Encrypting file" : "Decrypting file"}
-                    variant={isEncrypting ? "cyan" : "purple"}
+                    label={progress < 100 ? "Processing file" : "Complete"}
+                    variant="cyan"
                   />
                 )}
 
@@ -316,10 +341,10 @@ export default function Home() {
                   </div>
                 </div>
                 <h3 className="font-orbitron font-semibold text-lg mb-2">
-                  AES-GCM 256-bit
+                  Multiple Algorithms
                 </h3>
                 <p className="text-sm text-muted-foreground">
-                  Military-grade encryption standard used by governments worldwide
+                  Choose from AES-GCM, XOR, or Caesar cipher based on your needs
                 </p>
               </Card>
 
@@ -330,10 +355,10 @@ export default function Home() {
                   </div>
                 </div>
                 <h3 className="font-orbitron font-semibold text-lg mb-2">
-                  Client-Side Only
+                  Server-Side Processing
                 </h3>
                 <p className="text-sm text-muted-foreground">
-                  Your files never leave your device. Complete privacy guaranteed
+                  Secure backend encryption with optimized performance
                 </p>
               </Card>
 

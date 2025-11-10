@@ -1,0 +1,285 @@
+// vault.c — Secure File Vault (Windows + cross-platform)
+// Build (Windows/MinGW): gcc vault.c -o vault.exe
+// Features: XOR + password, Caesar cipher, time-lock, secure delete, integrity check
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+#include <ctype.h>
+#include <time.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#define GET_PID() ((uint32_t)GetCurrentProcessId())
+#else
+#include <unistd.h>
+#define GET_PID() ((uint32_t)getpid())
+#endif
+
+#define BUF_SIZE 4096
+
+// Utility: XOR-based checksum
+uint32_t checksum_file(const char *filename) {
+    FILE *fp = fopen(filename, "rb");
+    if (!fp) return 0;
+    uint32_t checksum = 0;
+    uint8_t buf[BUF_SIZE];
+    size_t n;
+    while ((n = fread(buf, 1, BUF_SIZE, fp)) > 0)
+        for (size_t i = 0; i < n; i++) checksum = (checksum << 1) ^ buf[i];
+    fclose(fp);
+    return checksum;
+}
+
+// Utility: secure delete (overwrite + remove)
+void secure_delete(const char *filename) {
+    FILE *fp = fopen(filename, "r+b");
+    if (!fp) return;
+    fseek(fp, 0, SEEK_END);
+    long size = ftell(fp);
+    rewind(fp);
+    uint8_t junk[BUF_SIZE];
+    memset(junk, 0xAA, BUF_SIZE);
+    for (long i = 0; i < size; i += BUF_SIZE)
+        fwrite(junk, 1, (size - i > BUF_SIZE ? BUF_SIZE : size - i), fp);
+    fclose(fp);
+    remove(filename);
+}
+
+// Caesar cipher
+void caesar_encrypt_decrypt(const char *infile, const char *outfile, int shift, int encrypt) {
+    FILE *in = fopen(infile, "rb");
+    FILE *out = fopen(outfile, "wb");
+    if (!in || !out) {
+        printf("Error: cannot open files.\n");
+        if (in) fclose(in);
+        if (out) fclose(out);
+        return;
+    }
+
+    int c;
+    while ((c = fgetc(in)) != EOF)
+        fputc(encrypt ? (c + shift) % 256 : (c - shift + 256) % 256, out);
+
+    fclose(in);
+    fclose(out);
+}
+
+// XOR encryption/decryption with password
+void xor_encrypt_decrypt(const char *infile, const char *outfile, const char *password) {
+    FILE *in = fopen(infile, "rb");
+    FILE *out = fopen(outfile, "wb");
+    if (!in || !out) {
+        printf("Error: cannot open files.\n");
+        if (in) fclose(in);
+        if (out) fclose(out);
+        return;
+    }
+
+    size_t pass_len = strlen(password);
+    if (pass_len == 0) {
+        printf("Password cannot be empty.\n");
+        fclose(in);
+        fclose(out);
+        return;
+    }
+
+    uint8_t buf[BUF_SIZE];
+    size_t n;
+    size_t i = 0;
+    while ((n = fread(buf, 1, BUF_SIZE, in)) > 0) {
+        for (size_t j = 0; j < n; j++)
+            buf[j] ^= password[(i + j) % pass_len];
+        fwrite(buf, 1, n, out);
+        i += n;
+    }
+
+    fclose(in);
+    fclose(out);
+}
+
+// Save meta info
+void save_meta(const char *meta, uint32_t checksum, time_t unlock_time) {
+    FILE *m = fopen(meta, "w");
+    if (!m) return;
+    fprintf(m, "%u %lld\n", checksum, (long long)unlock_time);
+    fclose(m);
+}
+
+// Load meta info
+int load_meta(const char *meta, uint32_t *checksum, time_t *unlock_time) {
+    FILE *m = fopen(meta, "r");
+    if (!m) return 0;
+    fscanf(m, "%u %lld", checksum, (long long *)unlock_time);
+    fclose(m);
+    return 1;
+}
+
+// Encrypt XOR + password + timelock
+void encrypt_file_xor() {
+    char infile[256], password[128], outfile[256];
+    int hours, seconds;
+    char choice;
+
+    printf("Input file: ");
+    scanf("%255s", infile);
+    printf("Password: ");
+    scanf("%127s", password);
+    printf("Double encryption? (y/n): ");
+    scanf(" %c", &choice);
+    printf("Enter time-lock duration (hours seconds), e.g. \"2 30\" (0 0 = none): ");
+    scanf("%d %d", &hours, &seconds);
+
+    sprintf(outfile, "%s.enc", infile);
+    xor_encrypt_decrypt(infile, outfile, password);
+
+    if (choice == 'y' || choice == 'Y') {
+        char pass2[128];
+        printf("Second password: ");
+        scanf("%127s", pass2);
+        xor_encrypt_decrypt(outfile, outfile, pass2);
+    }
+
+    uint32_t csum = checksum_file(infile);
+    time_t unlock_time = time(NULL) + hours * 3600 + seconds;
+    char meta[256];
+    sprintf(meta, "%s.meta", outfile);
+    save_meta(meta, csum, unlock_time);
+
+    printf("Encrypted: %s\nMeta: %s\nChecksum: %u\n", outfile, meta, csum);
+
+    printf("Delete the original file for full security? (y/n): ");
+    scanf(" %c", &choice);
+    if (choice == 'y' || choice == 'Y') {
+        secure_delete(infile);
+        printf("Original file securely deleted.\n");
+    }
+
+    printf("Done.\n");
+}
+
+// Decrypt XOR + password
+void decrypt_file_xor() {
+    char infile[256], password[128], outfile[256], meta[256];
+    printf("Input file: ");
+    scanf("%255s", infile);
+    printf("Password: ");
+    scanf("%127s", password);
+
+    sprintf(meta, "%s.meta", infile);
+    uint32_t orig_csum;
+    time_t unlock_time;
+    if (!load_meta(meta, &orig_csum, &unlock_time)) {
+        printf("Missing meta file.\n");
+        return;
+    }
+
+    time_t now = time(NULL);
+    if (now < unlock_time) {
+        printf("⛔ File is time-locked!\n🔓 Unlocks at: %s", ctime(&unlock_time));
+        return;
+    }
+
+    // remove ".enc"
+    strncpy(outfile, infile, strlen(infile) - 4);
+    outfile[strlen(infile) - 4] = '\0';
+
+    xor_encrypt_decrypt(infile, outfile, password);
+    uint32_t new_csum = checksum_file(outfile);
+
+    if (new_csum == orig_csum)
+        printf("Decrypted: %s\nChecksum verified ✅\n", outfile);
+    else
+        printf("Warning: Checksum mismatch ⚠️\n");
+
+    printf("Done.\n");
+}
+
+// CLI or Menu
+int main(int argc, char *argv[]) {
+    if (argc == 4 && strcmp(argv[1], "decrypt") == 0) {
+        // direct decrypt: vault.exe decrypt file.enc password
+        char *file = argv[2];
+        char *password = argv[3];
+        char outfile[256], meta[256];
+        sprintf(meta, "%s.meta", file);
+
+        uint32_t orig_csum;
+        time_t unlock_time;
+        if (!load_meta(meta, &orig_csum, &unlock_time)) {
+            printf("Missing meta file.\n");
+            return 1;
+        }
+
+        if (time(NULL) < unlock_time) {
+            printf("⛔ Locked until: %s", ctime(&unlock_time));
+            return 1;
+        }
+
+        strncpy(outfile, file, strlen(file) - 4);
+        outfile[strlen(file) - 4] = '\0';
+
+        xor_encrypt_decrypt(file, outfile, password);
+        uint32_t new_csum = checksum_file(outfile);
+        printf(new_csum == orig_csum ? "Decrypted: %s ✅\n" : "⚠️ Checksum mismatch\n", outfile);
+        return 0;
+    }
+
+    int choice;
+    while (1) {
+        printf("\n===== Secure File Vault =====\n");
+        printf("1. Encrypt a file (Caesar)\n");
+        printf("2. Decrypt a file (Caesar)\n");
+        printf("3. Encrypt a file (XOR + password)\n");
+        printf("4. Decrypt a file (XOR + password)\n");
+        printf("5. Verify integrity (XOR meta)\n");
+        printf("6. Exit\nChoose: ");
+        if (scanf("%d", &choice) != 1) break;
+
+        switch (choice) {
+            case 1: {
+                char in[256], out[256];
+                int shift;
+                printf("Input file: ");
+                scanf("%255s", in);
+                printf("Shift (1-255): ");
+                scanf("%d", &shift);
+                sprintf(out, "%s.enc", in);
+                caesar_encrypt_decrypt(in, out, shift, 1);
+                printf("Encrypted -> %s\n", out);
+                break;
+            }
+            case 2: {
+                char in[256], out[256];
+                int shift;
+                printf("Input file: ");
+                scanf("%255s", in);
+                printf("Shift used: ");
+                scanf("%d", &shift);
+                strncpy(out, in, strlen(in) - 4);
+                out[strlen(in) - 4] = '\0';
+                caesar_encrypt_decrypt(in, out, shift, 0);
+                printf("Decrypted -> %s\n", out);
+                break;
+            }
+            case 3: encrypt_file_xor(); break;
+            case 4: decrypt_file_xor(); break;
+            case 5: {
+                char meta[256];
+                printf("Enter meta file: ");
+                scanf("%255s", meta);
+                uint32_t csum;
+                time_t t;
+                if (load_meta(meta, &csum, &t))
+                    printf("Checksum: %u\nUnlock Time: %s", csum, ctime(&t));
+                else
+                    printf("Meta file not found.\n");
+                break;
+            }
+            case 6: printf("Goodbye!\n"); return 0;
+            default: printf("Invalid choice.\n");
+        }
+    }
+    return 0;
+}
