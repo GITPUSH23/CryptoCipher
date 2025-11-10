@@ -66,7 +66,7 @@ export default function FileUploadZone({
       <input
         id="file-input"
         type="file"
-        className="hidden"
+        className="sr-only"
         onChange={handleFileInput}
         disabled={disabled}
         data-testid="input-file"
